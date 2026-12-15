@@ -70,6 +70,12 @@ DISABLED_SOURCE_SLUGS = frozenset({
     # after a verified live source lands (and re-check the Play listing).
     "aicte",
     "scholarships",
+    # Tier 1A-1 quality cleanup: Play compliance hid the Government tab, so
+    # keep government RSS/research ingestion disabled; generic_careers (Mozilla)
+    # produced 100% foreign/senior noise (0/30 India-eligible).
+    "govt_rss",
+    "govt_research",
+    "generic_careers",
 })
 
 # Anything that can be registered: an instance, a subclass, or a zero-arg

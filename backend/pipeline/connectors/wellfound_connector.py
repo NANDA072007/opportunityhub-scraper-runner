@@ -173,6 +173,19 @@ class WellfoundConnector(BaseConnector):
                     description_parts.append(f"Compensation: {raw_salary}.")
                 description = " ".join(p for p in description_parts if p)
 
+                from backend.pipeline.india_student_filter import (
+                    is_early_career_eligible,
+                    is_india_or_global_eligible,
+                )
+                if not is_india_or_global_eligible(
+                    location,
+                    source_slug="wellfound",
+                    description=description,
+                ):
+                    continue
+                if not is_early_career_eligible(title, description=description):
+                    continue
+
                 items.append(OpportunityRaw(
                     source_slug="wellfound",
                     external_id=apply_url,

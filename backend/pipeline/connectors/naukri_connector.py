@@ -686,6 +686,21 @@ class NaukriConnector(BaseConnector):
                     parsed = self._parse_job_url(entry["url"], company_hints)
                     if parsed is None:
                         continue
+                    from backend.pipeline.india_student_filter import (
+                        is_early_career_eligible,
+                        is_india_or_global_eligible,
+                    )
+                    effective_loc = parsed.get("location") or city
+                    if not is_india_or_global_eligible(
+                        effective_loc,
+                        source_slug="naukri",
+                    ):
+                        continue
+                    if not is_early_career_eligible(
+                        parsed["title"],
+                        min_years=parsed.get("exp_min"),
+                    ):
+                        continue
                     job_id = parsed["job_id"]
                     if job_id in seen_ids:
                         continue

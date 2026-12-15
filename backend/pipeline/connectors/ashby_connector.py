@@ -35,27 +35,18 @@ ASHBY_API_TEMPLATE = "https://api.ashbyhq.com/posting-api/job-board/{board_slug}
 
 # High-signal engineering & AI companies hosted on Ashby that hire in India or Remote.
 # Can be extended via environment variable `ASHBY_BOARD_SLUGS="slug1,slug2,..."`
+from backend.pipeline.india_student_filter import (
+    is_early_career_eligible,
+    is_india_or_global_eligible,
+)
+
 DEFAULT_ASHBY_BOARDS: List[Tuple[str, str]] = [
+    ("sarvam", "Sarvam AI"),
     ("supabase", "Supabase"),
-    ("posthog", "PostHog"),
-    ("linear", "Linear"),
-    ("notion", "Notion"),
-    ("perplexity", "Perplexity AI"),
-    ("elevenlabs", "ElevenLabs"),
-    ("replit", "Replit"),
-    ("langfuse", "Langfuse"),
-    ("resend", "Resend"),
-    ("cal", "Cal.com"),
-    ("dub", "Dub"),
-    ("deel", "Deel"),
     ("airwallex", "Airwallex"),
-    ("ramp", "Ramp"),
-    ("vanta", "Vanta"),
-    ("openai", "OpenAI"),
-    ("snowflake", "Snowflake"),
-    ("zed", "Zed Industries"),
-    ("raycast", "Raycast"),
-    ("ashby", "Ashby"),
+    ("clickhouse", "ClickHouse"),
+    ("composio", "Composio"),
+    ("notion", "Notion"),
 ]
 
 INDIA_GEO_REGEX = re.compile(
@@ -301,10 +292,7 @@ class AshbyConnector(BaseConnector):
 
         # 3. India & Global Remote Geo-Filter
         if self.india_or_remote_only:
-            has_india_or_remote = bool(INDIA_GEO_REGEX.search(location_str)) or is_remote
-            if not has_india_or_remote:
-                return None
-            if is_remote and US_EU_RESTRICTED_REMOTE_REGEX.search(location_str) and "india" not in location_str.lower():
+            if not is_india_or_global_eligible(location_str, source_slug=self.source_slug):
                 return None
 
         # 4. Category & Experience Level Classification
@@ -331,6 +319,13 @@ class AshbyConnector(BaseConnector):
             description_plain = re.sub(r"<[^>]+>", " ", html_desc).strip()
 
         if len(description_plain) < 100:
+            return None
+
+        if not is_early_career_eligible(
+            title,
+            description=description_plain,
+            experience_level=experience_level,
+        ):
             return None
 
         salary_text = self._extract_compensation_text(job.get("compensation"))

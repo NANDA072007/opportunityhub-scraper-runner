@@ -42,7 +42,11 @@ class LeverConnector(BaseConnector):
     # (they moved off Lever), producing five guaranteed failures per run.
     # Add a board only after confirming its public endpoint returns postings.
     DEFAULT_BOARDS = [
-        {"name": "Spotify", "token": "spotify"},
+        {"name": "Paytm", "token": "paytm"},
+        {"name": "Zeta", "token": "zeta"},
+        {"name": "Meesho", "token": "meesho"},
+        {"name": "CRED", "token": "cred"},
+        {"name": "Coupa", "token": "coupa"},
     ]
 
     def __init__(
@@ -128,8 +132,32 @@ class LeverConnector(BaseConnector):
         apply_url = posting.get("hostedUrl") or f"https://jobs.lever.co/{token}/{posting_id}"
         categories = posting.get("categories") or {}
         location = categories.get("location", "Remote") if isinstance(categories, dict) else "Remote"
+        all_locs = categories.get("allLocations") if isinstance(categories, dict) else None
+        extra_locs = [str(l).strip() for l in all_locs if str(l).strip()] if isinstance(all_locs, list) else []
+        combined_loc = " | ".join(dict.fromkeys([location, *extra_locs])) if (location or extra_locs) else "Remote"
         department = categories.get("team") or categories.get("department") if isinstance(categories, dict) else None
         description = posting.get("descriptionPlain") or f"Career opportunity at {company_name} for {title}."
+
+        from backend.pipeline.india_student_filter import (
+            is_early_career_eligible,
+            is_india_or_global_eligible,
+        )
+        if not is_india_or_global_eligible(
+            combined_loc,
+            source_slug="lever",
+            description=description,
+        ):
+            return None
+        if not is_early_career_eligible(title, description=description):
+            return None
+
+        title_lower = title.lower()
+        is_intern = any(
+            kw in title_lower
+            for kw in ("intern", "internship", "trainee", "apprentice", "campus", "fresher", "new grad")
+        )
+        opp_type = "internship" if is_intern else "job"
+        subcat = "internship" if is_intern else "private/corporate"
 
         # Private-pay honesty: Lever posts no dedicated salary field, but
         # many descriptions publish a compensation section. Mine it with a
@@ -157,10 +185,10 @@ class LeverConnector(BaseConnector):
             raw_location=location,
             raw_salary=raw_salary,
             raw_posted_at=raw_posted_at,
-            opportunity_type="job",
+            opportunity_type=opp_type,
             requisition_id=posting_id,
             department=str(department) if department else None,
-            subcategory_raw="private/corporate",
+            subcategory_raw=subcat,
             raw_payload={"board": token, "ats": "lever", "categories": categories, "raw_job": posting},
         )
 

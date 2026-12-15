@@ -105,15 +105,21 @@ class GreenhouseConnector(BaseConnector):
     estimated_rate_limit = 2.0
 
     DEFAULT_BOARDS = [
+        {"name": "Groww", "token": "groww"},
         {"name": "Stripe", "token": "stripe"},
-        {"name": "Figma", "token": "figma"},
-        {"name": "Razorpay", "token": "razorpay"},
-        {"name": "Cloudflare", "token": "cloudflare"},
+        {"name": "MongoDB", "token": "mongodb"},
+        {"name": "Zscaler", "token": "zscaler"},
+        {"name": "Rubrik", "token": "rubrik"},
+        {"name": "Okta", "token": "okta"},
+        {"name": "GitLab", "token": "gitlab"},
+        {"name": "Elastic", "token": "elastic"},
+        {"name": "Celonis", "token": "celonis"},
         {"name": "Databricks", "token": "databricks"},
-        {"name": "Airbnb", "token": "airbnb"},
-        {"name": "Vercel", "token": "vercel"},
+        {"name": "Twilio", "token": "twilio"},
         {"name": "Datadog", "token": "datadog"},
+        {"name": "Airbnb", "token": "airbnb"},
         {"name": "Coinbase", "token": "coinbase"},
+        {"name": "Druva", "token": "druva"},
     ]
 
     def __init__(
@@ -361,6 +367,45 @@ class GreenhouseConnector(BaseConnector):
 
         # 3. Location and Work Mode Resolution
         loc_info = cls.resolve_location(job)
+        office_names = [
+            str(o.get("name") or "").strip()
+            for o in (job.get("offices") or [])
+            if isinstance(o, dict) and o.get("name")
+        ]
+        combined_loc = " | ".join(
+            dict.fromkeys(p for p in [loc_info.get("location"), *office_names] if p)
+        )
+        from backend.pipeline.india_student_filter import (
+            is_early_career_eligible,
+            is_india_or_global_eligible,
+        )
+        if not is_india_or_global_eligible(
+            combined_loc,
+            source_slug="greenhouse",
+            description=clean_desc,
+        ):
+            logger.debug(
+                "Filtered out non-India/Global Greenhouse job '%s' (%s): %s",
+                title,
+                company_name,
+                combined_loc,
+            )
+            return None
+        if not is_early_career_eligible(title, description=clean_desc):
+            logger.debug(
+                "Filtered out senior/5+ yr Greenhouse job '%s' (%s)",
+                title,
+                company_name,
+            )
+            return None
+        if combined_loc and combined_loc != loc_info.get("location"):
+            from backend.pipeline.data_contract import derive_geo_eligibility
+            if (
+                "IN" not in derive_geo_eligibility(loc_info.get("location"), "greenhouse")
+                and "IN" in derive_geo_eligibility(combined_loc, "greenhouse")
+            ):
+                loc_info["location"] = combined_loc
+
         apply_url = job.get("absolute_url") or f"https://boards.greenhouse.io/{token}/jobs/{job_id}"
 
         # 4. Department hierarchy

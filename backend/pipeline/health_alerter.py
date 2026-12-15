@@ -54,7 +54,8 @@ def run_health_check_and_alert(
             f"High FCM failure rate in last 24h: {failed_notifs} failed rows."
         )
 
-    for domain in ("student", "private", "freelance", "government"):
+    # 'government' is intentionally disabled per Play compliance, so 0 rows is expected.
+    for domain in ("student", "private", "freelance"):
         count = int(live_counts.get(domain, 0))
         if count < MIN_LIVE_PER_CATEGORY:
             alerts.append(
