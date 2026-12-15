@@ -83,6 +83,7 @@ class UnstopConnector(BaseConnector):
         opportunity_types = config.get("opportunity_types") or self._OPPORTUNITY_TYPES
         per_page = int(config.get("per_page") or self._PER_PAGE)
         max_pages = int(config.get("max_pages") or self._MAX_PAGES_PER_TYPE)
+        is_fast_lane = bool(config.get("fast_lane", False))
         # The public search API serves the full multi-year archive (~85% of a
         # live sample was already closed). Ingesting those rows burned the
         # crawl budget and tripped the circuit breaker on "deadline outside a
@@ -125,14 +126,20 @@ class UnstopConnector(BaseConnector):
                 if len(raw_page_items) < per_page:
                     break
                 if page >= max_pages:
-                    # Cap exhausted with a full last page: upstream likely
-                    # holds more rows than our budget. Loud, not silent.
-                    logger.error(
-                        "Unstop '%s' hit max_pages=%d with a full last page "
-                        "(%d total) — upstream inventory exceeds crawl "
-                        "budget, segment by subcategory/date before next run.",
-                        slug, max_pages, len(results),
-                    )
+                    if is_fast_lane:
+                        logger.info(
+                            "Unstop '%s' reached fast-lane page cap=%d (%d total).",
+                            slug, max_pages, len(results),
+                        )
+                    else:
+                        # Cap exhausted with a full last page: upstream likely
+                        # holds more rows than our budget. Loud, not silent.
+                        logger.error(
+                            "Unstop '%s' hit max_pages=%d with a full last page "
+                            "(%d total) — upstream inventory exceeds crawl "
+                            "budget, segment by subcategory/date before next run.",
+                            slug, max_pages, len(results),
+                        )
                     break
                 time.sleep(self._INTER_PAGE_DELAY_S + random.uniform(0, 0.5))
 

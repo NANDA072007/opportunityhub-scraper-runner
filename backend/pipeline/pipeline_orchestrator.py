@@ -104,7 +104,12 @@ class PipelineOrchestrator:
             publish_fn=(lambda: 1) if dry_run else self._publish_feed_version,
         )
 
-    def run_pipeline_for_source(self, source_slug: str, query: str = None) -> Dict[str, Any]:
+    def run_pipeline_for_source(
+        self,
+        source_slug: str,
+        query: str = None,
+        config_override: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """Run the complete ingestion pipeline for a single source connector."""
         # 0. Check circuit breaker and connector status before touching the connector
         if self.circuit_breaker.is_tripped(source_slug) or not ConnectorRegistry.is_enabled(source_slug):
@@ -125,6 +130,8 @@ class PipelineOrchestrator:
 
         # 1. Load Dynamic Source Config from company_sources table
         source_config, source_reputation = self._load_source_config(source_slug)
+        if config_override:
+            source_config = {**(source_config or {}), **config_override}
 
         # 1-7. Run the pluggable stages (FETCH -> NORMALIZE -> VALIDATE ->
         # DEDUPLICATE -> QUALITY -> STORE -> PUBLISH) in registration order.
@@ -400,6 +407,16 @@ class PipelineOrchestrator:
             run_health_check_and_alert(self.supabase, extra_errors=maint_errors)
         except Exception as exc:
             logger.warning(f"[maintenance] run_health_check_and_alert failed: {exc}")
+
+    def drain_pending_notifications(self, batch_size: int = 200) -> Dict[str, int]:
+        """Drain pending notification queue rows after fast-drop ingestion."""
+        if self._dry_run or self.supabase is None:
+            return {}
+        try:
+            return drain_notification_delivery_queue(self.supabase, batch_size=batch_size)
+        except Exception as exc:
+            logger.warning(f"[fast-lane] drain_pending_notifications failed: {exc}")
+            return {}
 
     @staticmethod
     def _is_valid_fingerprint(fp: Optional[str]) -> bool:

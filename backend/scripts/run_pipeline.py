@@ -11,6 +11,7 @@ Usage
 .. code-block:: bash
 
     python backend/scripts/run_pipeline.py
+    python backend/scripts/run_pipeline.py --lane fast
     python backend/scripts/run_pipeline.py --source greenhouse
     python backend/scripts/run_pipeline.py --dry-run
 
@@ -43,12 +44,18 @@ from backend.pipeline.pipeline_orchestrator import PipelineOrchestrator
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 logger = logging.getLogger("RunPipeline")
 
+FAST_LANE_SOURCES = ("unstop", "greenhouse", "lever", "ashby", "freelance_gigs")
+FAST_LANE_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
+    "unstop": {"max_pages": 3, "fast_lane": True},
+    "freelance_gigs": {"jobicy_max_pages": 2, "freelancer_max_items": 60, "fast_lane": True},
+}
+
 
 def _enabled_slugs() -> List[str]:
     return sorted(c.source_slug for c in ConnectorRegistry.get_all())
 
 
-def _resolve_sources(source: str | None) -> tuple[List[str], str | None]:
+def _resolve_sources(source: str | None, lane: str = "full") -> tuple[List[str], str | None]:
     """Return (sources, usage_error).
 
     ``usage_error`` is non-None for an unknown or disabled ``--source`` so the
@@ -68,6 +75,8 @@ def _resolve_sources(source: str | None) -> tuple[List[str], str | None]:
                 f"(see DISABLED_SOURCE_SLUGS). Enabled sources: {', '.join(enabled)}"
             )
         return [slug], None
+    if lane == "fast":
+        return [slug for slug in FAST_LANE_SOURCES if ConnectorRegistry.is_enabled(slug)], None
     return enabled, None
 
 
@@ -91,6 +100,12 @@ def _print_summary(results: Dict[str, Any]) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run the OpportunityHub ingestion pipeline.")
     parser.add_argument("--source", help="Only run this source_slug (default: all registered sources).")
+    parser.add_argument(
+        "--lane",
+        choices=("full", "fast"),
+        default="full",
+        help="Ingestion lane: 'full' (all enabled sources) or 'fast' (high-signal APIs, <=5m).",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Skip all database writes and telemetry.")
     parser.add_argument("--verify-links", action="store_true", help="Verify active application link liveness.")
     parser.add_argument(
@@ -110,7 +125,11 @@ def main() -> int:
 
     # Resolve (and validate) the source selection BEFORE constructing the
     # orchestrator so usage errors do not depend on Supabase credentials.
-    sources, usage_error = _resolve_sources(args.source)
+    sources, usage_error = (
+        _resolve_sources(args.source, lane=args.lane)
+        if args.lane != "full"
+        else _resolve_sources(args.source)
+    )
     if usage_error:
         logger.error(usage_error)
         return 2
@@ -123,10 +142,17 @@ def main() -> int:
     results: Dict[str, Any] = {}
     for slug in sources:
         try:
-            results[slug] = orchestrator.run_pipeline_for_source(slug)
+            override = FAST_LANE_CONFIG_OVERRIDES.get(slug) if args.lane == "fast" else None
+            if override is not None:
+                results[slug] = orchestrator.run_pipeline_for_source(slug, config_override=override)
+            else:
+                results[slug] = orchestrator.run_pipeline_for_source(slug)
         except Exception as e:  # noqa: BLE001
             logger.exception(f"Unhandled pipeline error for '{slug}'.")
             results[slug] = {"status": "error", "message": str(e)}
+
+    if args.lane == "fast" and not args.dry_run:
+        orchestrator.drain_pending_notifications()
 
     _print_summary(results)
 

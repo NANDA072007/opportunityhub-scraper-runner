@@ -111,6 +111,10 @@ class FreelanceConnector(BaseConnector):
         successful_sources = 0
         failed_sources = 0
 
+        is_fast_lane = bool(config.get("fast_lane", False))
+        freelancer_max_items = max(
+            1, int(config.get("freelancer_max_items") or _FREELANCER_MAX_ITEMS)
+        )
         # 1. Fetch Remotive API
         remotive_url = config.get("remotive_url") or _REMOTIVE_URL
         try:
@@ -175,11 +179,17 @@ class FreelanceConnector(BaseConnector):
                     break
                 cursor = str(next_cursor)
                 if page_no == jobicy_max_pages:
-                    logger.error(
-                        "Jobicy hit max_pages=%d while hasMore=true; upstream "
-                        "inventory exceeds crawl budget.",
-                        jobicy_max_pages,
-                    )
+                    if is_fast_lane:
+                        logger.info(
+                            "Jobicy reached fast-lane page cap=%d.",
+                            jobicy_max_pages,
+                        )
+                    else:
+                        logger.error(
+                            "Jobicy hit max_pages=%d while hasMore=true; upstream "
+                            "inventory exceeds crawl budget.",
+                            jobicy_max_pages,
+                        )
             if jobicy_pages_ok:
                 successful_sources += 1
             logger.info(
@@ -224,9 +234,10 @@ class FreelanceConnector(BaseConnector):
         freelancer_url = config.get("freelancer_url") or _FREELANCER_URL
         freelancer_count = 0
         freelancer_pages_ok = 0
+        freelancer_offsets = (0,) if is_fast_lane else (0, 100, 200)
         try:
-            for offset in (0, 100, 200):
-                if freelancer_count >= _FREELANCER_MAX_ITEMS:
+            for offset in freelancer_offsets:
+                if freelancer_count >= freelancer_max_items:
                     break
                 params = {
                     "limit": 100,
@@ -246,7 +257,7 @@ class FreelanceConnector(BaseConnector):
                 if not isinstance(projects, list) or not projects:
                     break
                 for item in projects:
-                    if freelancer_count >= _FREELANCER_MAX_ITEMS:
+                    if freelancer_count >= freelancer_max_items:
                         break
                     parsed = parse_guarded(
                         lambda it: self._to_raw_freelancer(it, seen_ids, seen_urls),
@@ -280,8 +291,9 @@ class FreelanceConnector(BaseConnector):
         himalayas_url = config.get("himalayas_url") or _HIMALAYAS_URL
         himalayas_count = 0
         himalayas_pages_ok = 0
+        himalayas_offsets = (0,) if is_fast_lane else (0, 20, 40)
         try:
-            for offset in (0, 20, 40):
+            for offset in himalayas_offsets:
                 payload = self._http.get_json(
                     himalayas_url, params={"limit": 20, "offset": offset}
                 )

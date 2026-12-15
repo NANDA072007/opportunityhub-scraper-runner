@@ -1,0 +1,57 @@
+name: OpportunityHub Fast-Drop Ingestion Lane
+
+on:
+  schedule:
+    # Runs every 60 minutes at :30 (offset from the 6-hour full run at :00)
+    - cron: "30 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (skip database writes)"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: opportunityhub-fast-drop-run
+  cancel-in-progress: true
+
+jobs:
+  fast-drop-ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout Stateless Scraper
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install firebase-admin
+
+      - name: Backend Syntax Check
+        run: python -m compileall -q backend
+
+      - name: Run Fast-Drop Ingestion & FCM Drain
+        env:
+          PYTHONPATH: "."
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          FIREBASE_CREDENTIALS_JSON: ${{ secrets.FIREBASE_CREDENTIALS_JSON }}
+          ALERT_SMTP_USER: ${{ secrets.ALERT_SMTP_USER }}
+          ALERT_SMTP_APP_PASSWORD: ${{ secrets.ALERT_SMTP_APP_PASSWORD }}
+          ALERT_TO_EMAIL: ${{ secrets.ALERT_TO_EMAIL }}
+        run: |
+          ARGS=""
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ARGS="--dry-run"
+          fi
+          python backend/scripts/run_pipeline.py --lane fast --allow-partial-failure $ARGS
