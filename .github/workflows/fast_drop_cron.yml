@@ -2,8 +2,8 @@ name: OpportunityHub Fast-Drop Ingestion Lane
 
 on:
   schedule:
-    # Runs every 60 minutes at :30 (offset from the 6-hour full run at :00)
-    - cron: "30 * * * *"
+    # Runs every 20 minutes for ultra-fast fresher drop discovery & instant FCM alerts
+    - cron: "*/20 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:

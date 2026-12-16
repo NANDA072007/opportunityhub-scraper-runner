@@ -140,18 +140,28 @@ def main() -> int:
     orchestrator = PipelineOrchestrator(dry_run=args.dry_run)
 
     results: Dict[str, Any] = {}
+    drained_in_loop = False
     for slug in sources:
         try:
             override = FAST_LANE_CONFIG_OVERRIDES.get(slug) if args.lane == "fast" else None
             if override is not None:
-                results[slug] = orchestrator.run_pipeline_for_source(slug, config_override=override)
+                res = orchestrator.run_pipeline_for_source(slug, config_override=override)
             else:
-                results[slug] = orchestrator.run_pipeline_for_source(slug)
+                res = orchestrator.run_pipeline_for_source(slug)
+            results[slug] = res
+            if (
+                args.lane == "fast"
+                and not args.dry_run
+                and res.get("status") == "success"
+                and int(res.get("stored") or 0) > 0
+            ):
+                orchestrator.drain_pending_notifications()
+                drained_in_loop = True
         except Exception as e:  # noqa: BLE001
             logger.exception(f"Unhandled pipeline error for '{slug}'.")
             results[slug] = {"status": "error", "message": str(e)}
 
-    if args.lane == "fast" and not args.dry_run:
+    if args.lane == "fast" and not args.dry_run and not drained_in_loop:
         orchestrator.drain_pending_notifications()
 
     _print_summary(results)

@@ -339,8 +339,13 @@ class NotificationQueueWorker:
                 or "Fresh internships, hackathons, and verified roles matching your skills are live."
             )
         else:  # 'new_match'
-            title = f"New Match: {raw_title}"
-            body = f"{company} just posted a verified {category} role matching your profile."
+            explicit_body = str(payload.get("body") or "").strip()
+            if explicit_body:
+                title = raw_title
+                body = explicit_body
+            else:
+                title = f"New Match: {raw_title}"
+                body = f"{company} just posted a {category} opportunity matching your profile."
 
         # FCM data map requires all keys and values to be strings
         data_map: Dict[str, str] = {
