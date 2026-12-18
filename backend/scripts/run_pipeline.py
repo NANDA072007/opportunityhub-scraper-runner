@@ -44,9 +44,19 @@ from backend.pipeline.pipeline_orchestrator import PipelineOrchestrator
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 logger = logging.getLogger("RunPipeline")
 
-FAST_LANE_SOURCES = ("unstop", "greenhouse", "lever", "ashby", "freelance_gigs")
+FAST_LANE_SOURCES = (
+    "unstop",
+    "greenhouse",
+    "lever",
+    "ashby",
+    "naukri",
+    "wellfound",
+    "freelance_gigs",
+)
 FAST_LANE_CONFIG_OVERRIDES: Dict[str, Dict[str, Any]] = {
     "unstop": {"max_pages": 3, "fast_lane": True},
+    "naukri": {"max_items": 60, "fast_lane": True},
+    "wellfound": {"max_items": 40, "fast_lane": True},
     "freelance_gigs": {"jobicy_max_pages": 2, "freelancer_max_items": 60, "fast_lane": True},
 }
 
@@ -109,6 +119,11 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true", help="Skip all database writes and telemetry.")
     parser.add_argument("--verify-links", action="store_true", help="Verify active application link liveness.")
     parser.add_argument(
+        "--alerts-only",
+        action="store_true",
+        help="Enqueue 90-minute periodic related alerts and drain pending FCM notifications without scraping.",
+    )
+    parser.add_argument(
         "--allow-partial-failure",
         action="store_true",
         help="Exit 0 as long as at least one source succeeds (only exit 1 if all sources error).",
@@ -121,6 +136,12 @@ def main() -> int:
         res = orchestrator.verify_active_links()
         if res.get("status") == "error":
             return 1
+        return 0
+
+    if args.alerts_only:
+        logger.info("Running alerts-only cycle (90m related drip + FCM drain)...")
+        orchestrator = PipelineOrchestrator(dry_run=args.dry_run)
+        orchestrator.drain_pending_notifications(batch_size=200)
         return 0
 
     # Resolve (and validate) the source selection BEFORE constructing the

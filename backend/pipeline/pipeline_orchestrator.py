@@ -379,10 +379,39 @@ class PipelineOrchestrator:
             if errors is not None:
                 errors.append(msg)
 
+    def _enqueue_periodic_related_opportunities(
+        self,
+        interval_minutes: int = 90,
+        respect_quiet_hours: bool = True,
+    ) -> int:
+        """Enqueue 1 related recent opportunity per eligible user every 90 minutes."""
+        if getattr(self, "_dry_run", False) or getattr(self, "supabase", None) is None:
+            return 0
+        try:
+            res = self.supabase.rpc(
+                "enqueue_periodic_related_opportunities",
+                {
+                    "p_interval_minutes": interval_minutes,
+                    "p_respect_quiet_hours": respect_quiet_hours,
+                },
+            ).execute()
+            data = res.data
+            if isinstance(data, dict):
+                enqueued = int(data.get("enqueued") or 0)
+                status = data.get("status", "ok")
+                logger.info(
+                    f"[alerts] enqueue_periodic_related_opportunities status={status}, enqueued={enqueued}."
+                )
+                return enqueued
+            return int(data or 0)
+        except Exception as exc:
+            logger.warning(f"[alerts] enqueue_periodic_related_opportunities failed: {exc}")
+            return 0
+
     def _run_session_maintenance(self) -> None:
         """Runs once per pipeline invocation: purges quarantine, expires stale rows,
-        enqueues 48h bookmark reminders, drains notification_delivery_queue, and
-        runs pipeline health check & SMTP alerting."""
+        enqueues 48h bookmark reminders + 90m related drips, drains notification_delivery_queue,
+        and runs pipeline health check & SMTP alerting."""
         if getattr(self, "_maintenance_ran_this_session", False):
             return
         self._maintenance_ran_this_session = True
@@ -393,6 +422,9 @@ class PipelineOrchestrator:
 
         # 1. Enqueue 48-hour closing reminders for un-applied bookmarks
         self._enqueue_bookmark_deadline_reminders(errors=maint_errors)
+
+        # 1b. Enqueue 90-minute periodic related opportunities
+        self._enqueue_periodic_related_opportunities(interval_minutes=90)
 
         # 2. Drain pending notifications via FCM HTTP v1
         try:
@@ -409,10 +441,11 @@ class PipelineOrchestrator:
             logger.warning(f"[maintenance] run_health_check_and_alert failed: {exc}")
 
     def drain_pending_notifications(self, batch_size: int = 200) -> Dict[str, int]:
-        """Drain pending notification queue rows after fast-drop ingestion."""
-        if self._dry_run or self.supabase is None:
+        """Enqueue periodic related drips and drain pending notification queue rows."""
+        if getattr(self, "_dry_run", False) or getattr(self, "supabase", None) is None:
             return {}
         try:
+            self._enqueue_periodic_related_opportunities(interval_minutes=90)
             return drain_notification_delivery_queue(self.supabase, batch_size=batch_size)
         except Exception as exc:
             logger.warning(f"[fast-lane] drain_pending_notifications failed: {exc}")

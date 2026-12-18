@@ -2,8 +2,8 @@ name: OpportunityHub Fast-Drop Ingestion Lane
 
 on:
   schedule:
-    # Runs every 20 minutes for ultra-fast fresher drop discovery & instant FCM alerts
-    - cron: "*/20 * * * *"
+    # Runs once per hour at :17 to avoid top-of-hour GitHub Actions cron throttling
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -19,7 +19,7 @@ concurrency:
 jobs:
   fast-drop-ingest:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout Stateless Scraper

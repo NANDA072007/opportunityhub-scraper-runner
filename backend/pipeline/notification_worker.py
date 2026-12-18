@@ -338,6 +338,19 @@ class NotificationQueueWorker:
                 payload.get("body")
                 or "Fresh internships, hackathons, and verified roles matching your skills are live."
             )
+        elif notif_type == "related_drip":
+            explicit_body = str(payload.get("body") or "").strip()
+            title = (
+                raw_title
+                if raw_title and raw_title != "New Opportunity"
+                else f"Recommended {category.title()} Opportunity"
+            )
+            if not title.lower().startswith(("recommended", "fresh", "new")):
+                title = f"Recommended for You: {title}"
+            body = (
+                explicit_body
+                or f"{company} recently posted a {category} opportunity matching your profile. Tap to view."
+            )
         else:  # 'new_match'
             explicit_body = str(payload.get("body") or "").strip()
             if explicit_body:

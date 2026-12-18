@@ -38,9 +38,22 @@ _FREELANCER_SPAM_RE = re.compile(
     r"commission[-\s]?only|appointment\s+setter|cold\s+call(?:ing|er)?|"
     r"data\s+entry|copy\s+paste|captcha|telegram\s+(?:group|channel|bot)|"
     r"whatsapp\s+(?:bulk|blast|marketing)|game\s+review|leave\s+a\s+review|"
-    r"fake\s+review|betting|gambling|adult|escort|onlyfans|"
+    r"fake\s+review|betting|gambling|casino|visa(?:s)?|adult|escort|onlyfans|"
     r"homework|assignment\s+help|essay\s+writing|take\s+my\s+exam|"
+    r"medical\s+research\s+proposal|research\s+proposal|dissertation|thesis\s+writing|"
+    r"retaliation\s+case|legal\s+case|virtual\s+assistant(?:s)?|"
+    r"salesperson|sales\s+hunter(?:s)?|b2b\s+sales|door[-\s]?to[-\s]?door|real\s+estate\s+agent|"
     r"proxy\s+interview"
+    r")\b",
+    re.IGNORECASE,
+)
+_FREELANCER_FOREIGN_TITLE_RE = re.compile(
+    r"\b(?:"
+    r"usa?\s+based|u\.?s\.?\s*only|united\s+states|new\s+jersey|new\s+york|california|texas|florida|"
+    r"london|central\s+london|manchester|united\s+kingdom|uk\s+based|"
+    r"kenya|nairobi|nigeria|lagos|south\s+africa|canada|toronto|vancouver|"
+    r"australia|sydney|melbourne|germany|berlin|spain|madrid|france|paris|"
+    r"philippines|manila|pakistan|lahore|karachi|bangladesh|dhaka"
     r")\b",
     re.IGNORECASE,
 )
@@ -629,6 +642,18 @@ class FreelanceConnector(BaseConnector):
         is_india = currency == "INR" or "india" in combined_text_lower
         if item.get("local") is True and not is_india:
             return None
+        if _FREELANCER_FOREIGN_TITLE_RE.search(title) and not is_india:
+            return None
+
+        geo_eligibility = ["IN"] if is_india else ["GLOBAL"]
+        raw_location = "Remote - India" if is_india else "Remote - Worldwide"
+        if not is_india_or_global_eligible(
+            raw_location,
+            geo_eligibility=geo_eligibility,
+            source_slug=self.source_slug,
+            description=description,
+        ):
+            return None
 
         budget = item.get("budget") or {}
         min_b = _to_float_or_none(budget.get("minimum"))
@@ -656,8 +681,6 @@ class FreelanceConnector(BaseConnector):
             if isinstance(j, dict) and j.get("name")
         ][:12]
 
-        geo_eligibility = ["IN"] if is_india else ["GLOBAL"]
-        raw_location = "Remote - India" if is_india else "Remote - Worldwide"
         display_period = "hour" if proj_type == "hourly" else "project"
         raw_salary = _format_structured_salary(min_b, max_b, currency, display_period)
         norm_period = "hour" if proj_type == "hourly" else "month"
