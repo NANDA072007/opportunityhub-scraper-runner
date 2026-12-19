@@ -44,6 +44,7 @@ from backend.pipeline.pipeline_orchestrator import PipelineOrchestrator
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 logger = logging.getLogger("RunPipeline")
 
+ATS_LANE_SOURCES = ("unstop", "greenhouse", "lever", "ashby")
 FAST_LANE_SOURCES = (
     "unstop",
     "greenhouse",
@@ -85,6 +86,8 @@ def _resolve_sources(source: str | None, lane: str = "full") -> tuple[List[str],
                 f"(see DISABLED_SOURCE_SLUGS). Enabled sources: {', '.join(enabled)}"
             )
         return [slug], None
+    if lane == "ats":
+        return [slug for slug in ATS_LANE_SOURCES if ConnectorRegistry.is_enabled(slug)], None
     if lane == "fast":
         return [slug for slug in FAST_LANE_SOURCES if ConnectorRegistry.is_enabled(slug)], None
     return enabled, None
@@ -112,9 +115,9 @@ def main() -> int:
     parser.add_argument("--source", help="Only run this source_slug (default: all registered sources).")
     parser.add_argument(
         "--lane",
-        choices=("full", "fast"),
+        choices=("full", "fast", "ats"),
         default="full",
-        help="Ingestion lane: 'full' (all enabled sources) or 'fast' (high-signal APIs, <=5m).",
+        help="Ingestion lane: 'full' (all enabled sources), 'fast' (high-signal APIs), or 'ats' (lightweight ATS/Unstop).",
     )
     parser.add_argument("--dry-run", action="store_true", help="Skip all database writes and telemetry.")
     parser.add_argument("--verify-links", action="store_true", help="Verify active application link liveness.")
@@ -164,14 +167,14 @@ def main() -> int:
     drained_in_loop = False
     for slug in sources:
         try:
-            override = FAST_LANE_CONFIG_OVERRIDES.get(slug) if args.lane == "fast" else None
+            override = FAST_LANE_CONFIG_OVERRIDES.get(slug) if args.lane in ("fast", "ats") else None
             if override is not None:
                 res = orchestrator.run_pipeline_for_source(slug, config_override=override)
             else:
                 res = orchestrator.run_pipeline_for_source(slug)
             results[slug] = res
             if (
-                args.lane == "fast"
+                args.lane in ("fast", "ats")
                 and not args.dry_run
                 and res.get("status") == "success"
                 and int(res.get("stored") or 0) > 0
@@ -182,7 +185,7 @@ def main() -> int:
             logger.exception(f"Unhandled pipeline error for '{slug}'.")
             results[slug] = {"status": "error", "message": str(e)}
 
-    if args.lane == "fast" and not args.dry_run and not drained_in_loop:
+    if args.lane in ("fast", "ats") and not args.dry_run and not drained_in_loop:
         orchestrator.drain_pending_notifications()
 
     _print_summary(results)

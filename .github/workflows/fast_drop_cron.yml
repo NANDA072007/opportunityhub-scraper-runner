@@ -6,6 +6,14 @@ on:
     - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
+      lane:
+        description: "Ingestion lane ('fast' includes Naukri/Wellfound/Freelance, 'ats' is ultra-fast ATS/Unstop)"
+        required: false
+        default: "fast"
+        type: choice
+        options:
+          - fast
+          - ats
       dry_run:
         description: "Dry run (skip database writes)"
         required: false
@@ -54,4 +62,5 @@ jobs:
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             ARGS="--dry-run"
           fi
-          python backend/scripts/run_pipeline.py --lane fast --allow-partial-failure $ARGS
+          LANE="${{ inputs.lane || 'fast' }}"
+          python backend/scripts/run_pipeline.py --lane "$LANE" --allow-partial-failure $ARGS
